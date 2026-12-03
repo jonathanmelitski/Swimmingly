@@ -5,19 +5,12 @@ import { workoutTotals, type Totals } from "@/lib/workout/format";
 import {
   SCHEMA_VERSION,
   workoutContentSchema,
-  type Location,
   type LengthUnit,
+  type Location,
   type Workout,
   type WorkoutContent,
 } from "@/lib/workout/schema";
 import { userTable } from "./client";
-
-/*
- * Item layout (single table):
- *   PK = USER#<cognito sub>     SK = WORKOUT#<uuid>
- *   ...WorkoutContent attributes, plus id, schemaVersion, version, createdAt, updatedAt
- *   summary = precomputed totals so the list view doesn't load every set
- */
 
 const SK_PREFIX = "WORKOUT#";
 
@@ -27,7 +20,6 @@ export type WorkoutSummary = {
   location: Location;
   distanceUnit: LengthUnit;
   totals: Totals;
-  blockCount: number;
   updatedAt: string;
 };
 
@@ -37,21 +29,13 @@ export class WorkoutConflictError extends Error {
   }
 }
 
-function toItem(pk: string, w: Workout) {
-  return {
-    PK: pk,
-    SK: SK_PREFIX + w.id,
-    entity: "Workout",
-    ...w,
-    summary: { totals: workoutTotals(w), blockCount: w.blocks.length },
-  };
+function toItem(pk: string, workout: Workout) {
+  return { PK: pk, SK: SK_PREFIX + workout.id, ...workout, summary: { totals: workoutTotals(workout) } };
 }
 
 function fromItem(item: Record<string, unknown>): Workout {
-  // Rows are only written through this module, but parse anyway: the shape is the contract.
-  const content = workoutContentSchema.parse(item);
   return {
-    ...content,
+    ...workoutContentSchema.parse(item),
     id: item.id as string,
     schemaVersion: SCHEMA_VERSION,
     version: item.version as number,
@@ -63,42 +47,38 @@ function fromItem(item: Record<string, unknown>): Workout {
 export async function listWorkouts(): Promise<WorkoutSummary[]> {
   const { doc, table, pk } = await userTable();
   const items: Record<string, unknown>[] = [];
-  let ExclusiveStartKey: Record<string, unknown> | undefined;
+  let startKey: Record<string, unknown> | undefined;
   do {
-    const res = await doc.send(
+    const page = await doc.send(
       new QueryCommand({
         TableName: table,
         KeyConditionExpression: "PK = :pk AND begins_with(SK, :sk)",
         ExpressionAttributeValues: { ":pk": pk, ":sk": SK_PREFIX },
-        ExpressionAttributeNames: { "#loc": "location" },
-        ProjectionExpression: "id, displayName, #loc, distanceUnit, summary, updatedAt",
-        ExclusiveStartKey,
+        ExpressionAttributeNames: { "#location": "location" },
+        ProjectionExpression: "id, displayName, #location, distanceUnit, summary, updatedAt",
+        ExclusiveStartKey: startKey,
       }),
     );
-    items.push(...(res.Items ?? []));
-    ExclusiveStartKey = res.LastEvaluatedKey;
-  } while (ExclusiveStartKey);
+    items.push(...(page.Items ?? []));
+    startKey = page.LastEvaluatedKey;
+  } while (startKey);
 
   return items
-    .map((i) => {
-      const summary = i.summary as { totals: Totals; blockCount: number };
-      return {
-        id: i.id as string,
-        displayName: i.displayName as string,
-        location: i.location as Location,
-        distanceUnit: i.distanceUnit as LengthUnit,
-        totals: summary.totals,
-        blockCount: summary.blockCount,
-        updatedAt: i.updatedAt as string,
-      };
-    })
+    .map((item) => ({
+      id: item.id as string,
+      displayName: item.displayName as string,
+      location: item.location as Location,
+      distanceUnit: item.distanceUnit as LengthUnit,
+      totals: (item.summary as { totals: Totals }).totals,
+      updatedAt: item.updatedAt as string,
+    }))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 export async function getWorkout(id: string): Promise<Workout | undefined> {
   const { doc, table, pk } = await userTable();
-  const res = await doc.send(new GetCommand({ TableName: table, Key: { PK: pk, SK: SK_PREFIX + id } }));
-  return res.Item ? fromItem(res.Item) : undefined;
+  const { Item } = await doc.send(new GetCommand({ TableName: table, Key: { PK: pk, SK: SK_PREFIX + id } }));
+  return Item ? fromItem(Item) : undefined;
 }
 
 export async function createWorkout(content: WorkoutContent): Promise<Workout> {
@@ -113,24 +93,16 @@ export async function createWorkout(content: WorkoutContent): Promise<Workout> {
     updatedAt: now,
   };
   await doc.send(
-    new PutCommand({
-      TableName: table,
-      Item: toItem(pk, workout),
-      ConditionExpression: "attribute_not_exists(PK)",
-    }),
+    new PutCommand({ TableName: table, Item: toItem(pk, workout), ConditionExpression: "attribute_not_exists(PK)" }),
   );
   return workout;
 }
 
-/** Replace a workout's content. Fails with WorkoutConflictError if `expectedVersion` is stale. */
-export async function saveWorkout(
-  id: string,
-  expectedVersion: number,
-  content: WorkoutContent,
-): Promise<Workout> {
-  const { doc, table, pk } = await userTable();
+export async function saveWorkout(id: string, expectedVersion: number, content: WorkoutContent): Promise<Workout> {
   const existing = await getWorkout(id);
   if (!existing) throw new WorkoutConflictError();
+
+  const { doc, table, pk } = await userTable();
   const workout: Workout = {
     ...workoutContentSchema.parse(content),
     id,

@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Creates the dev data-layer resources in us-east-2:
-#   - DynamoDB table `swimmingly-dev` (PK/SK, on-demand)
-#   - Cognito Identity Pool linked to the existing user pool + app client
-#   - IAM role assumed by signed-in users, limited to items whose PK is USER#<their Cognito sub>
-#   - Principal-tag mapping: Cognito `sub` claim -> session tag `userId` (used by the policy)
-# Prints the env vars to add to .env.local.
+# Creates the dev DynamoDB table, Cognito Identity Pool and per-user IAM role, then prints the env vars to add.
 set -euo pipefail
 cd "$(dirname "$0")"
 

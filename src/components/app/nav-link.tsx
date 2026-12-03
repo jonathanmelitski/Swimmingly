@@ -25,10 +25,6 @@ function ActiveNavLink({ href, prefix = false, children }: Props) {
   );
 }
 
-/**
- * Sidebar link that highlights itself for its route (and, with `prefix`, nested routes).
- * The pathname is runtime data, so the prerendered shell shows the link unhighlighted.
- */
 export function NavLink(props: Props) {
   return (
     <Suspense

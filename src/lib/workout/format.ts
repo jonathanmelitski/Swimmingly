@@ -40,7 +40,10 @@ export const LOCATION_LABELS: Record<Location, string> = {
   openWater: "Open water",
 };
 
-/** 90 -> "1:30", 3725 -> "1:02:05". */
+export function blockName(block: Pick<IntervalBlock, "displayName">, index: number): string {
+  return block.displayName ?? `Set ${index + 1}`;
+}
+
 export function formatDuration(totalSeconds: number): string {
   const s = Math.max(0, Math.round(totalSeconds));
   const h = Math.floor(s / 3600);
@@ -49,7 +52,6 @@ export function formatDuration(totalSeconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
 }
 
-/** "1:30" -> 90, "1:02:05" -> 3725, "45" -> 45. Returns undefined for anything else. */
 export function parseDuration(input: string): number | undefined {
   const trimmed = input.trim();
   if (!trimmed) return undefined;
@@ -57,14 +59,13 @@ export function parseDuration(input: string): number | undefined {
   const parts = trimmed.split(":").map(Number);
   if (parts.slice(1).some((p) => p >= 60)) return undefined;
   const total = parts.reduce((acc, p) => acc * 60 + p, 0);
-  return total > 0 ? total : undefined;
+  return total > 0 && total <= 24 * 3600 ? total : undefined;
 }
 
 export function formatDistance(distance: number, unit: LengthUnit): string {
   return `${distance.toLocaleString("en-US")} ${unit}`;
 }
 
-/** What the swimmer does, e.g. "Free kick" or "Choice". */
 export function describeStroke(step: Pick<WorkoutStep, "stroke" | "mode">): string | undefined {
   const stroke = step.stroke ? STROKE_LABELS[step.stroke] : undefined;
   const mode = step.mode && step.mode !== "swim" ? MODE_LABELS[step.mode].toLowerCase() : undefined;
@@ -73,13 +74,6 @@ export function describeStroke(step: Pick<WorkoutStep, "stroke" | "mode">): stri
   return stroke;
 }
 
-/**
- * Pool-deck notation for one step, split so the UI can style the figures:
- *   distance goal      -> { figure: "100", text: "Free" }
- *   send-off           -> { figure: "100", text: "Free", sendOff: "1:30" }
- *   time goal          -> { figure: "3:00", text: "Choice" }
- *   open               -> { figure: undefined, text: "Open" }
- */
 export function stepNotation(step: WorkoutStep): {
   figure?: string;
   text: string;
@@ -125,8 +119,6 @@ export function describeAlert(alert: Alert): string {
   }
 }
 
-// --- Totals --------------------------------------------------------------------
-
 function goalDistance(goal: Goal): number {
   return goal.type === "distance" || goal.type === "distanceWithTime" ? goal.distance : 0;
 }
@@ -138,9 +130,7 @@ function goalSeconds(goal: Goal): number | undefined {
 
 export type Totals = {
   distance: number;
-  /** Sum of every step with a known duration (time goals and send-offs). */
   seconds: number;
-  /** True when some steps have no duration, so `seconds` is a lower bound. */
   hasUntimedSteps: boolean;
 };
 

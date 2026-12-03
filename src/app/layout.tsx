@@ -9,7 +9,6 @@ const instrumentSans = Instrument_Sans({
   subsets: ["latin"],
 });
 
-// Condensed scoreboard face for headings, set notation and every number on screen.
 const barlow = Barlow_Semi_Condensed({
   variable: "--font-barlow",
   subsets: ["latin"],

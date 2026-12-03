@@ -16,7 +16,6 @@ import {
 export type SaveResult = { ok: true; workout: Workout } | { ok: false; error: string };
 
 function invalidate() {
-  // The sidebar's recent list and the library both read workouts.
   revalidatePath("/", "layout");
 }
 

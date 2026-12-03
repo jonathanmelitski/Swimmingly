@@ -1,37 +1,59 @@
 "use client";
 
 import { useId, useState } from "react";
-import { MinusIcon, PlusIcon } from "lucide-react";
+import { ChevronRightIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { formatDuration, parseDuration } from "@/lib/workout/format";
 import { cn } from "@/lib/utils";
 
-/** Label + control + optional hint. Passes a generated id to the control via render prop. */
-export function Field({
-  label,
-  hint,
+export const textOrUndefined = (v: string) => (v.trim() === "" ? undefined : v);
+
+export type MoreProps = { open: boolean; onOpenChange: (open: boolean) => void };
+
+export function MoreOptions({
+  open,
+  onOpenChange,
+  summary,
   children,
-  className,
-}: {
-  label: string;
-  hint?: React.ReactNode;
-  children: (id: string) => React.ReactNode;
-  className?: string;
-}) {
-  const id = useId();
+}: MoreProps & { summary: string[]; children: React.ReactNode }) {
   return (
-    <div className={cn("grid gap-1.5", className)}>
-      <Label htmlFor={id}>{label}</Label>
-      {children(id)}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-    </div>
+    <Collapsible open={open} onOpenChange={onOpenChange} className="-mx-4 border-t px-4 pt-4">
+      <CollapsibleTrigger className="flex w-full min-w-0 items-center gap-1.5 rounded-sm text-left text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <ChevronRightIcon className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
+        <span className="shrink-0">More options</span>
+        {!open && summary.length > 0 && (
+          <span className="min-w-0 truncate pl-1 font-normal text-muted-foreground">{summary.join(", ")}</span>
+        )}
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-5 pt-5">{children}</CollapsibleContent>
+    </Collapsible>
   );
 }
 
-/** Group label for controls that aren't a single input (toggle groups). */
-export function FieldGroup({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }) {
+export function Field({
+  label,
+  hint,
+  className,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className={cn("grid gap-1.5", className)}>
+      <span className="text-sm leading-none font-medium">{label}</span>
+      {children}
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    </label>
+  );
+}
+
+// Not a <label>: clicking label text would press the first button inside.
+export function FieldGroup({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   const id = useId();
   return (
     <div role="group" aria-labelledby={id} className="grid gap-1.5">
@@ -39,39 +61,29 @@ export function FieldGroup({ label, hint, children }: { label: string; hint?: Re
         {label}
       </span>
       {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </div>
   );
 }
 
-/**
- * Text input that edits a value via `parse`/`format`. Keeps the raw text while typing,
- * commits whenever the text parses, and snaps back to the last good value on blur.
- */
-function ParsedInput<T>({
-  value,
-  onCommit,
-  parse,
-  format,
-  suffix,
-  className,
-  ...props
-}: Omit<React.ComponentProps<typeof Input>, "value" | "onChange"> & {
+type ParsedInputProps<T> = Omit<React.ComponentProps<typeof Input>, "value" | "onChange"> & {
   value: T;
   onCommit: (value: T) => void;
-  parse: (text: string) => { ok: true; value: T } | { ok: false };
+  parse: (text: string) => T | undefined;
   format: (value: T) => string;
   suffix?: string;
-}) {
+};
+
+function ParsedInput<T>({ value, onCommit, parse, format, suffix, className, ...props }: ParsedInputProps<T>) {
   const [text, setText] = useState(() => format(value));
-  const [lastValue, setLastValue] = useState(value);
-  // Adopt outside changes (undo, unit switch, another selection) without clobbering typing.
-  if (value !== lastValue) {
-    setLastValue(value);
-    const current = parse(text);
-    if (!current.ok || current.value !== value) setText(format(value));
+  const [shownValue, setShownValue] = useState(value);
+
+  if (value !== shownValue) {
+    setShownValue(value);
+    setText(format(value));
   }
-  const invalid = !parse(text).ok;
+
+  const invalid = parse(text) === undefined;
 
   return (
     <div className="relative">
@@ -82,15 +94,14 @@ function ParsedInput<T>({
         className={cn("figures text-base", suffix && "pr-10", className)}
         onChange={(e) => {
           setText(e.target.value);
-          const r = parse(e.target.value);
-          if (r.ok && r.value !== value) {
-            setLastValue(r.value);
-            onCommit(r.value);
+          const parsed = parse(e.target.value);
+          if (parsed !== undefined) {
+            setShownValue(parsed);
+            onCommit(parsed);
           }
         }}
-        onBlur={(e) => {
-          if (!parse(text).ok) setText(format(value));
-          props.onBlur?.(e);
+        onBlur={() => {
+          if (invalid) setText(format(value));
         }}
       />
       {suffix && (
@@ -102,130 +113,51 @@ function ParsedInput<T>({
   );
 }
 
-export function NumberInput({
-  value,
-  onCommit,
-  min,
-  max,
-  integer = false,
-  ...props
-}: Omit<React.ComponentProps<typeof Input>, "value" | "onChange" | "min" | "max"> & {
-  value: number;
-  onCommit: (value: number) => void;
+type NumberInputProps = Omit<ParsedInputProps<number>, "parse" | "format" | "min" | "max"> & {
   min: number;
   max: number;
   integer?: boolean;
-  suffix?: string;
-}) {
+};
+
+export function NumberInput({ min, max, integer = false, ...props }: NumberInputProps) {
   return (
     <ParsedInput
       {...props}
       inputMode={integer ? "numeric" : "decimal"}
-      value={value}
-      onCommit={onCommit}
-      format={(v) => String(v)}
-      parse={(t) => {
-        const n = Number(t.trim());
-        const ok = t.trim() !== "" && Number.isFinite(n) && n >= min && n <= max && (!integer || Number.isInteger(n));
-        return ok ? { ok: true, value: n } : { ok: false };
+      format={String}
+      parse={(text) => {
+        const n = Number(text.trim());
+        const ok = text.trim() !== "" && n >= min && n <= max && (!integer || Number.isInteger(n));
+        return ok ? n : undefined;
       }}
     />
   );
 }
 
-/** Optional number: empty text commits `undefined`. */
-export function OptionalNumberInput({
-  value,
-  onCommit,
-  min,
-  max,
-  ...props
-}: Omit<React.ComponentProps<typeof Input>, "value" | "onChange" | "min" | "max"> & {
-  value: number | undefined;
-  onCommit: (value: number | undefined) => void;
-  min: number;
-  max: number;
-  suffix?: string;
-}) {
-  return (
-    <ParsedInput<number | undefined>
-      {...props}
-      inputMode="decimal"
-      value={value}
-      onCommit={onCommit}
-      format={(v) => (v === undefined ? "" : String(v))}
-      parse={(t) => {
-        if (t.trim() === "") return { ok: true, value: undefined };
-        const n = Number(t.trim());
-        return Number.isFinite(n) && n >= min && n <= max ? { ok: true, value: n } : { ok: false };
-      }}
-    />
-  );
+export function DurationInput(props: Omit<ParsedInputProps<number>, "parse" | "format">) {
+  return <ParsedInput {...props} inputMode="numeric" placeholder="1:30" format={formatDuration} parse={parseDuration} />;
 }
 
-/** Duration typed as m:ss (or h:mm:ss, or plain seconds). */
-export function DurationInput({
-  value,
-  onCommit,
-  ...props
-}: Omit<React.ComponentProps<typeof Input>, "value" | "onChange"> & {
-  value: number;
-  onCommit: (seconds: number) => void;
-  suffix?: string;
-}) {
-  return (
-    <ParsedInput
-      {...props}
-      inputMode="numeric"
-      placeholder="1:30"
-      value={value}
-      onCommit={onCommit}
-      format={formatDuration}
-      parse={(t) => {
-        const s = parseDuration(t);
-        return s !== undefined && s <= 24 * 3600 ? { ok: true, value: s } : { ok: false };
-      }}
-    />
-  );
-}
-
-/** Integer with − / + buttons, for repeat counts. */
 export function Stepper({
-  id,
+  label,
   value,
-  onCommit,
   min,
   max,
-  suffix,
+  onCommit,
 }: {
-  id?: string;
+  label: string;
   value: number;
-  onCommit: (value: number) => void;
   min: number;
   max: number;
-  suffix?: string;
+  onCommit: (value: number) => void;
 }) {
   return (
     <div className="flex items-center gap-1.5">
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        aria-label="Decrease"
-        disabled={value <= min}
-        onClick={() => onCommit(Math.max(min, value - 1))}
-      >
+      <Button variant="outline" size="icon" aria-label="Decrease" disabled={value <= min} onClick={() => onCommit(value - 1)}>
         <MinusIcon />
       </Button>
-      <NumberInput id={id} value={value} onCommit={onCommit} min={min} max={max} integer suffix={suffix} className="w-24 text-center" />
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        aria-label="Increase"
-        disabled={value >= max}
-        onClick={() => onCommit(Math.min(max, value + 1))}
-      >
+      <NumberInput aria-label={label} value={value} min={min} max={max} integer onCommit={onCommit} className="w-24 text-center" />
+      <Button variant="outline" size="icon" aria-label="Increase" disabled={value >= max} onClick={() => onCommit(value + 1)}>
         <PlusIcon />
       </Button>
     </div>

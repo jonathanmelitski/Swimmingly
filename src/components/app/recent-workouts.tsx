@@ -30,7 +30,7 @@ export async function RecentWorkouts() {
 export function RecentWorkoutsSkeleton() {
   return (
     <SidebarMenu>
-      {/* Fixed widths: random ones would break prerendering. */}
+      {/* Fixed widths: random ones break prerendering. */}
       {["70%", "55%", "80%", "60%"].map((width, i) => (
         <SidebarMenuItem key={i} className="flex h-8 items-center px-2">
           <Skeleton className="h-4" style={{ width }} />

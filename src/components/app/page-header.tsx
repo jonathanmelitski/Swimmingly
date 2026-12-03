@@ -1,7 +1,6 @@
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
-/** Top bar of the content pane: sidebar toggle, title, and page actions on the right. */
 export function PageHeader({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-4 backdrop-blur">

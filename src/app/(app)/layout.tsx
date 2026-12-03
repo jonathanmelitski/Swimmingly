@@ -1,7 +1,6 @@
 import { AppSidebar } from "@/components/app/app-sidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 
-/** Signed-in shell: sidebar | content (| inspector, rendered by pages that need one). */
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <SidebarProvider>

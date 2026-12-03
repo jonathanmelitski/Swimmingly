@@ -11,7 +11,6 @@ async function Editor({ params }: { params: Promise<{ id: string }> }) {
   if (!workoutIdSchema.safeParse(id).success) notFound();
   const workout = await getWorkout(id);
   if (!workout) notFound();
-  // Keyed by id so moving between workouts resets editor state; saves keep it.
   return <WorkoutEditor key={workout.id} initial={workout} />;
 }
 

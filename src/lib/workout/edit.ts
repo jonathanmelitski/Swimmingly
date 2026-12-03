@@ -1,7 +1,3 @@
-/**
- * Pure, immutable edits on WorkoutContent. The editor composes these; nothing here
- * touches React or the network.
- */
 import type {
   Goal,
   GoalType,
@@ -15,7 +11,6 @@ import type {
 
 export const newId = () => crypto.randomUUID();
 
-/** A new workout starts empty: no warm-up, no sets, no cool-down. */
 export function newWorkoutContent(): WorkoutContent {
   return {
     displayName: "Untitled workout",
@@ -41,7 +36,6 @@ export function newBlock(unit: LengthUnit): IntervalBlock {
   return { id: newId(), iterations: 4, steps: [newIntervalStep(unit, "work")] };
 }
 
-/** Convert a goal to another type, carrying over whatever values still apply. */
 export function changeGoalType(goal: Goal, type: GoalType, unit: LengthUnit): Goal {
   const distance = "distance" in goal ? goal.distance : 100;
   const seconds = "seconds" in goal ? goal.seconds : 90;
@@ -64,7 +58,6 @@ function withGoalUnit<S extends WorkoutStep>(step: S, unit: LengthUnit): S {
   return { ...step, goal, alert };
 }
 
-/** Relabel every distance in the workout (100 yd -> 100 m). Values are not converted. */
 export function setDistanceUnit(w: WorkoutContent, unit: LengthUnit): WorkoutContent {
   return {
     ...w,
@@ -126,7 +119,6 @@ export function moveStep(w: WorkoutContent, blockId: string, stepId: string, del
   }));
 }
 
-/** Removing a block's last step removes the block, since blocks need at least one step. */
 export function removeStep(w: WorkoutContent, blockId: string, stepId: string): WorkoutContent {
   const block = w.blocks.find((b) => b.id === blockId);
   if (block && block.steps.length <= 1) return removeBlock(w, blockId);

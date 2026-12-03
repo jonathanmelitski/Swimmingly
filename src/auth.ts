@@ -2,14 +2,8 @@ import NextAuth from "next-auth";
 import type { JWT } from "next-auth/jwt";
 import Cognito from "next-auth/providers/cognito";
 
-/** Refresh a little before the ID token actually expires. */
 const REFRESH_LEEWAY_SECONDS = 60;
 
-/**
- * Exchange the Cognito refresh token for a new ID token. The ID token is what the
- * server trades for per-user AWS credentials (see src/server/aws/credentials.ts),
- * so it has to stay fresh for as long as the session lives.
- */
 async function refreshIdToken(token: JWT): Promise<JWT> {
   if (!token.refreshToken) return { ...token, error: "RefreshTokenError" };
   try {
@@ -32,7 +26,6 @@ async function refreshIdToken(token: JWT): Promise<JWT> {
     return {
       ...token,
       idToken: body.id_token,
-      // Cognito only returns a new refresh token when rotation is enabled.
       refreshToken: body.refresh_token ?? token.refreshToken,
       expiresAt: Math.floor(Date.now() / 1000) + body.expires_in,
       error: undefined,
@@ -46,19 +39,14 @@ async function refreshIdToken(token: JWT): Promise<JWT> {
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers: [
     Cognito({
-      // Cognito puts a `nonce` in federated (Google) ID tokens even when none was requested,
-      // which fails Auth.js's default "no nonce expected" validation. Sending our own nonce
-      // makes Cognito echo it back so the check passes.
+      // Cognito adds a nonce to federated ID tokens even when none was sent, so always send one.
       checks: ["pkce", "state", "nonce"],
     }),
   ],
-  // Cognito is the user store, so sessions live in an encrypted cookie — no DB adapter.
   session: { strategy: "jwt" },
-  // Unauthenticated users hitting a protected route go to the home page, not the default Auth.js page.
   pages: { signIn: "/" },
   callbacks: {
     async jwt({ token, account, profile }) {
-      // Initial sign-in: keep the Cognito tokens.
       if (account && profile?.sub) {
         return {
           ...token,
@@ -73,14 +61,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
     session({ session, token }) {
       session.user.id = token.userId;
-      // The ID token is exposed to the session so the server can mint AWS credentials.
-      // It also reaches the user's own browser via /api/auth/session; that's acceptable
-      // because the credentials it unlocks are limited by IAM to the user's own partition.
+      // Visible to the user's own browser too; it only unlocks their own DynamoDB partition.
       session.idToken = token.idToken;
       session.error = token.error;
       return session;
     },
-    // Used by the proxy: return false to bounce unauthenticated requests to sign-in.
     authorized({ auth, request }) {
       if (request.nextUrl.pathname === "/") return true;
       return !!auth?.user && !!auth.idToken && !auth.error;

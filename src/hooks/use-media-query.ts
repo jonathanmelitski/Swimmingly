@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 
-/** Subscribes to a CSS media query. `serverValue` is used during SSR and hydration. */
 export function useMediaQuery(query: string, serverValue = true): boolean {
   return useSyncExternalStore(
     (onChange) => {

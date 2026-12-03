@@ -1,4 +1,3 @@
-/** Brand mark: a lane rope — red floats at the walls, blue down the lane. */
 export function LaneMark({ className }: { className?: string }) {
   const floats = ["var(--rope)", "var(--lane)", "var(--lane)", "var(--lane)", "var(--rope)"];
   return (
