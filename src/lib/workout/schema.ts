@@ -1,6 +1,8 @@
 import { z } from "zod";
 
-export const SCHEMA_VERSION = 1;
+// v2: optional `aim` on the workout and on each set. Every change is additive and optional, so
+// older items still parse; `migrate` in the DB layer brings them up to date on read.
+export const SCHEMA_VERSION = 2;
 
 export const LENGTH_UNITS = ["yd", "m"] as const;
 export const lengthUnitSchema = z.enum(LENGTH_UNITS);
@@ -68,9 +70,12 @@ export type IntervalStep = z.infer<typeof intervalStepSchema>;
 
 export const MAX_ITERATIONS = 99;
 
+export const AIM_MAX = 280;
+
 export const intervalBlockSchema = z.object({
   id,
   displayName: optionalText(80),
+  aim: optionalText(AIM_MAX),
   iterations: z.number().int().min(1).max(MAX_ITERATIONS),
   steps: z.array(intervalStepSchema).min(1).max(30),
 });
@@ -82,6 +87,7 @@ export type Location = z.infer<typeof locationSchema>;
 
 export const workoutContentSchema = z.object({
   displayName: z.string().trim().min(1, "Give the workout a name").max(80),
+  aim: optionalText(AIM_MAX),
   activity: z.literal("swimming"),
   location: locationSchema,
   distanceUnit: lengthUnitSchema,
@@ -104,6 +110,6 @@ export type Workout = WorkoutContent & {
 export const workoutIdSchema = z.uuid();
 
 export function contentOf(w: Workout): WorkoutContent {
-  const { displayName, activity, location, distanceUnit, poolLength, warmup, blocks, cooldown, notes } = w;
-  return { displayName, activity, location, distanceUnit, poolLength, warmup, blocks, cooldown, notes };
+  const { displayName, aim, activity, location, distanceUnit, poolLength, warmup, blocks, cooldown, notes } = w;
+  return { displayName, aim, activity, location, distanceUnit, poolLength, warmup, blocks, cooldown, notes };
 }

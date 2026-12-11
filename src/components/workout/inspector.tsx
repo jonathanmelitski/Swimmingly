@@ -6,9 +6,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import * as edit from "@/lib/workout/edit";
 import { blockName } from "@/lib/workout/format";
-import { MAX_ITERATIONS, type LengthUnit, type WorkoutContent } from "@/lib/workout/schema";
+import { AIM_MAX, MAX_ITERATIONS, type LengthUnit, type WorkoutContent } from "@/lib/workout/schema";
+import type { Suggestion } from "@/lib/smart-swimmer";
 import { Field, FieldGroup, MoreOptions, NumberInput, Stepper, textOrUndefined, type MoreProps } from "./fields";
 import { blockSelection, findSelected, type Selection } from "./selection";
+import { SuggestionCard, suggestionSummary, type FieldSuggestions } from "./smart-swimmer/suggestion-card";
 import { StepFields } from "./step-fields";
 
 type Update = (fn: (w: WorkoutContent) => WorkoutContent) => void;
@@ -19,21 +21,33 @@ export function Inspector({
   update,
   onSelect,
   more,
+  suggestions,
+  onApplySuggestion,
+  onDismissSuggestion,
 }: {
   content: WorkoutContent;
   selection: Selection;
   update: Update;
   onSelect: (s: Selection) => void;
   more: MoreProps;
+  suggestions: Suggestion[];
+  onApplySuggestion: (s: Suggestion) => void;
+  onDismissSuggestion: (s: Suggestion) => void;
 }) {
   const item = findSelected(content, selection);
   const unit = content.distanceUnit;
+  const suggest: FieldSuggestions = Object.fromEntries(
+    suggestions.map((s) => [
+      s.field,
+      <SuggestionCard key={s.id} suggestion={s} onApply={onApplySuggestion} onDismiss={onDismissSuggestion} />,
+    ]),
+  );
 
   switch (item.kind) {
     case "workout":
       return (
         <Panel title="Workout">
-          <WorkoutFields content={content} update={update} more={more} />
+          <WorkoutFields content={content} update={update} more={more} suggest={suggest} />
         </Panel>
       );
 
@@ -42,7 +56,7 @@ export function Inspector({
       const key = item.kind;
       return (
         <Panel title={key === "warmup" ? "Warm-up" : "Cool-down"}>
-          <StepFields step={item.step} unit={unit} more={more} onChange={(step) => update((w) => ({ ...w, [key]: step }))} />
+          <StepFields step={item.step} unit={unit} more={more} suggest={suggest} onChange={(step) => update((w) => ({ ...w, [key]: step }))} />
         </Panel>
       );
     }
@@ -62,7 +76,12 @@ export function Inspector({
               onCommit={(iterations) => setBlock({ iterations })}
             />
           </FieldGroup>
-          <MoreOptions {...more} summary={block.displayName ? ["Name"] : []}>
+          <AimField value={block.aim} placeholder="What this set is for" onChange={(aim) => setBlock({ aim })} />
+          {suggest.aim}
+          <MoreOptions
+            {...more}
+            summary={[...(block.displayName ? ["Name"] : []), ...suggestionSummary({ displayName: suggest.displayName })]}
+          >
             <Field label="Name">
               <Input
                 value={block.displayName ?? ""}
@@ -71,6 +90,7 @@ export function Inspector({
                 onChange={(e) => setBlock({ displayName: textOrUndefined(e.target.value) })}
               />
             </Field>
+            {suggest.displayName}
           </MoreOptions>
         </Panel>
       );
@@ -89,6 +109,7 @@ export function Inspector({
             step={step}
             unit={unit}
             more={more}
+            suggest={suggest}
             purpose={step.purpose}
             onPurposeChange={(purpose) => setStep((s) => ({ ...s, purpose }))}
             onChange={(next) => setStep((s) => ({ ...next, purpose: s.purpose }))}
@@ -135,7 +156,39 @@ const POOLS = [
   { value: "50m", label: "50 m pool", unit: "m", length: 50 },
 ] as const;
 
-function WorkoutFields({ content, update, more }: { content: WorkoutContent; update: Update; more: MoreProps }) {
+function AimField({
+  value,
+  placeholder,
+  onChange,
+}: {
+  value: string | undefined;
+  placeholder: string;
+  onChange: (aim: string | undefined) => void;
+}) {
+  return (
+    <Field label="Aim" hint="Smart Swimmer checks the workout against this.">
+      <Textarea
+        rows={2}
+        maxLength={AIM_MAX}
+        value={value ?? ""}
+        placeholder={placeholder}
+        onChange={(e) => onChange(textOrUndefined(e.target.value))}
+      />
+    </Field>
+  );
+}
+
+function WorkoutFields({
+  content,
+  update,
+  more,
+  suggest,
+}: {
+  content: WorkoutContent;
+  update: Update;
+  more: MoreProps;
+  suggest: FieldSuggestions;
+}) {
   const pool =
     content.location === "openWater"
       ? "openWater"
@@ -150,7 +203,11 @@ function WorkoutFields({ content, update, more }: { content: WorkoutContent; upd
     if (p) update((w) => ({ ...edit.setDistanceUnit(w, p.unit), location: "pool", poolLength: p.length }));
   };
 
-  const summary = [content.notes && "Notes", pool === "custom" && "Custom pool"].filter((s) => typeof s === "string");
+  const summary = [
+    content.notes && "Notes",
+    pool === "custom" && "Custom pool",
+    suggest.notes && "Suggestion",
+  ].filter((s) => typeof s === "string");
 
   return (
     <>
@@ -162,6 +219,13 @@ function WorkoutFields({ content, update, more }: { content: WorkoutContent; upd
           onChange={(e) => update((w) => ({ ...w, displayName: e.target.value }))}
         />
       </Field>
+      {suggest.displayName}
+      <AimField
+        value={content.aim}
+        placeholder="What you want this workout to do, and how it should feel"
+        onChange={(aim) => update((w) => ({ ...w, aim }))}
+      />
+      {suggest.aim}
       <Field label="Pool">
         <Select value={pool} onValueChange={choosePool}>
           <SelectTrigger className="w-full">
@@ -191,6 +255,7 @@ function WorkoutFields({ content, update, more }: { content: WorkoutContent; upd
             onChange={(e) => update((w) => ({ ...w, notes: textOrUndefined(e.target.value) }))}
           />
         </Field>
+        {suggest.notes}
         <FieldGroup label="Units" hint="Switching relabels distances. It doesn’t convert them.">
           <ToggleGroup
             type="single"

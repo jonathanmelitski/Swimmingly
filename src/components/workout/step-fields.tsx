@@ -21,11 +21,13 @@ import {
   type WorkoutStep,
 } from "@/lib/workout/schema";
 import { DurationInput, Field, FieldGroup, MoreOptions, NumberInput, textOrUndefined, type MoreProps } from "./fields";
+import { suggestionSummary, type FieldSuggestions } from "./smart-swimmer/suggestion-card";
 
 export function StepFields({
   step,
   unit,
   more,
+  suggest,
   purpose,
   onPurposeChange,
   onChange,
@@ -33,6 +35,7 @@ export function StepFields({
   step: WorkoutStep;
   unit: LengthUnit;
   more: MoreProps;
+  suggest?: FieldSuggestions;
   purpose?: Purpose;
   onPurposeChange?: (purpose: Purpose) => void;
   onChange: (step: WorkoutStep) => void;
@@ -48,6 +51,7 @@ export function StepFields({
     step.alert && describeAlert(step.alert),
     step.displayName && "Label",
     step.notes && "Notes",
+    ...suggestionSummary(suggest),
   ].filter((s) => typeof s === "string");
 
   const strokeField = <StrokeSelect stroke={step.stroke} onChange={(stroke) => set({ stroke })} />;
@@ -154,6 +158,7 @@ export function StepFields({
             onChange={(e) => set({ displayName: textOrUndefined(e.target.value) })}
           />
         </Field>
+        {suggest?.displayName}
         <Field label="Notes">
           <Textarea
             rows={3}
@@ -163,6 +168,7 @@ export function StepFields({
             onChange={(e) => set({ notes: textOrUndefined(e.target.value) })}
           />
         </Field>
+        {suggest?.notes}
       </MoreOptions>
     </>
   );

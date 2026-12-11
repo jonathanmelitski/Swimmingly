@@ -11,6 +11,7 @@ import {
   getWorkout,
   saveWorkout,
   WorkoutConflictError,
+  WorkoutTooNewError,
 } from "@/server/db/workouts";
 
 export type SaveResult = { ok: true; workout: Workout } | { ok: false; error: string };
@@ -38,11 +39,13 @@ export async function saveWorkoutAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Some fields are invalid." };
   }
   try {
-    const workout = await saveWorkout(parsedId.data, version.data, parsed.data);
-    invalidate();
+    const { workout, previous } = await saveWorkout(parsedId.data, version.data, parsed.data);
+    // Autosave calls this every second while editing. Only the name shows outside the editor, in
+    // the sidebar, so only a rename needs other pages refreshed.
+    if (workout.displayName !== previous.displayName) invalidate();
     return { ok: true, workout };
   } catch (e) {
-    if (e instanceof WorkoutConflictError) return { ok: false, error: e.message };
+    if (e instanceof WorkoutConflictError || e instanceof WorkoutTooNewError) return { ok: false, error: e.message };
     throw e;
   }
 }

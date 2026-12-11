@@ -1,5 +1,6 @@
 "use client";
 
+import { Fragment } from "react";
 import { ArrowDownIcon, ArrowUpIcon, CopyIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -32,6 +33,7 @@ export function SetSheet({
   onAddCooldown,
   onAddBlock,
   onAddStep,
+  insightsFor,
 }: {
   content: WorkoutContent;
   selection: Selection;
@@ -41,6 +43,8 @@ export function SetSheet({
   onAddCooldown: () => void;
   onAddBlock: () => void;
   onAddStep: (blockId: string, purpose: Purpose) => void;
+  /** Smart Swimmer insight boxes to show beside an item, if any. */
+  insightsFor: (s: Selection) => React.ReactNode;
 }) {
   const unit = content.distanceUnit;
   const totals = workoutTotals(content);
@@ -75,8 +79,10 @@ export function SetSheet({
           />
           <span className="pb-1 text-sm text-muted-foreground">{where}</span>
         </div>
+        {content.aim && <p className="mt-3 max-w-prose text-sm font-medium">{content.aim}</p>}
         {content.notes && <p className="mt-3 max-w-prose text-sm whitespace-pre-line text-muted-foreground">{content.notes}</p>}
       </button>
+      {insightsFor("workout")}
 
       {content.warmup ? (
         <SingleStepCard title="Warm-up">
@@ -88,6 +94,7 @@ export function SetSheet({
             actions={actionsFor("warmup")!}
             onSelect={onSelect}
           />
+          {insightsFor("warmup")}
         </SingleStepCard>
       ) : (
         <AddButton onClick={onAddWarmup}>Click to add warm-up</AddButton>
@@ -107,18 +114,21 @@ export function SetSheet({
             actions={actionsFor(blockSelection(block.id))!}
             onSelect={onSelect}
             onAddStep={(purpose) => onAddStep(block.id, purpose)}
+            insights={insightsFor(blockSelection(block.id))}
           >
             {block.steps.map((step) => (
-              <StepRow
-                key={step.id}
-                step={step}
-                rail={step.purpose === "work" ? RAIL.work : RAIL.rest}
-                isRest={step.purpose === "recovery"}
-                id={stepSelection(step.id)}
-                selection={selection}
-                actions={actionsFor(stepSelection(step.id))!}
-                onSelect={onSelect}
-              />
+              <Fragment key={step.id}>
+                <StepRow
+                  step={step}
+                  rail={step.purpose === "work" ? RAIL.work : RAIL.rest}
+                  isRest={step.purpose === "recovery"}
+                  id={stepSelection(step.id)}
+                  selection={selection}
+                  actions={actionsFor(stepSelection(step.id))!}
+                  onSelect={onSelect}
+                />
+                {insightsFor(stepSelection(step.id))}
+              </Fragment>
             ))}
           </BlockCard>
         ))}
@@ -137,6 +147,7 @@ export function SetSheet({
             actions={actionsFor("cooldown")!}
             onSelect={onSelect}
           />
+          {insightsFor("cooldown")}
         </SingleStepCard>
       ) : (
         <AddButton onClick={onAddCooldown}>Click to add cool-down</AddButton>
@@ -174,6 +185,7 @@ function BlockCard({
   actions,
   onSelect,
   onAddStep,
+  insights,
   children,
 }: {
   block: IntervalBlock;
@@ -183,6 +195,7 @@ function BlockCard({
   actions: ItemActions;
   onSelect: (s: Selection) => void;
   onAddStep: (purpose: Purpose) => void;
+  insights: React.ReactNode;
   children: React.ReactNode;
 }) {
   const id = blockSelection(block.id);
@@ -211,7 +224,10 @@ function BlockCard({
             {block.iterations}
             <span className="text-xl">×</span>
           </span>
-          <h3 className="min-w-0 flex-1 truncate font-heading text-lg font-semibold">{blockName(block, index)}</h3>
+          <span className="grid min-w-0 flex-1">
+            <h3 className="truncate font-heading text-lg font-semibold">{blockName(block, index)}</h3>
+            {block.aim && <span className="text-sm text-muted-foreground">{block.aim}</span>}
+          </span>
           <span className="figures flex shrink-0 gap-4 text-base text-muted-foreground">
             {totals.distance > 0 && <span>{`${totals.distance.toLocaleString("en-US")} ${unit}`}</span>}
             {totals.seconds > 0 && <span>{`${formatDuration(totals.seconds)}${totals.hasUntimedSteps ? "+" : ""}`}</span>}
@@ -219,6 +235,7 @@ function BlockCard({
         </button>
         <HoverToolbar actions={actions} pinned={selected} />
       </div>
+      <div className="px-1.5 pb-1.5 empty:hidden">{insights}</div>
 
       <div className="flex flex-col gap-0.5 px-1.5 pb-1.5">{children}</div>
 

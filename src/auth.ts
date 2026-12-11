@@ -4,8 +4,10 @@ import Cognito from "next-auth/providers/cognito";
 
 const REFRESH_LEEWAY_SECONDS = 60;
 
-async function refreshIdToken(token: JWT): Promise<JWT> {
-  if (!token.refreshToken) return { ...token, error: "RefreshTokenError" };
+// Returns null when the session can't be renewed; Auth.js then deletes the session cookie,
+// so an expired login falls back to signed-out instead of retrying the refresh on every request.
+async function refreshIdToken(token: JWT): Promise<JWT | null> {
+  if (!token.refreshToken) return null;
   try {
     const clientId = process.env.AUTH_COGNITO_ID!;
     const basic = Buffer.from(`${clientId}:${process.env.AUTH_COGNITO_SECRET!}`).toString("base64");
@@ -31,8 +33,8 @@ async function refreshIdToken(token: JWT): Promise<JWT> {
       error: undefined,
     };
   } catch (error) {
-    console.error("[auth] refresh failed", error);
-    return { ...token, error: "RefreshTokenError" };
+    console.error("[auth] refresh failed; clearing session", error);
+    return null;
   }
 }
 
@@ -56,6 +58,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           expiresAt: account.expires_at ?? Math.floor(Date.now() / 1000) + 3600,
         };
       }
+      // Sessions from before a schema change (or a refresh failure) can't be trusted: drop them.
+      if (!token.idToken || !token.expiresAt || token.error) return null;
       if (Date.now() / 1000 < token.expiresAt - REFRESH_LEEWAY_SECONDS) return token;
       return refreshIdToken(token);
     },
@@ -67,7 +71,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return session;
     },
     authorized({ auth, request }) {
-      if (request.nextUrl.pathname === "/") return true;
+      if (request.nextUrl.pathname === "/" || request.nextUrl.pathname === "/auth/expired") return true;
       return !!auth?.user && !!auth.idToken && !auth.error;
     },
   },

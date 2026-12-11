@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { auth } from "@/auth";
+import { getSession } from "@/server/session";
 import { LaneMark } from "@/components/app/lane-mark";
 import { Button } from "@/components/ui/button";
 import { signInWithGoogle } from "@/server/auth-actions";
@@ -16,7 +16,7 @@ function SignInButton() {
 }
 
 async function AuthCta() {
-  const session = await auth();
+  const session = await getSession();
   if (session?.user && session.idToken && !session.error) {
     return (
       <Button asChild size="lg" className="h-11 px-5 text-base">

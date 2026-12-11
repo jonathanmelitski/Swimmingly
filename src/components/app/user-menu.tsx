@@ -1,5 +1,5 @@
 import { ChevronsUpDownIcon, LogOutIcon } from "lucide-react";
-import { auth } from "@/auth";
+import { getSession } from "@/server/session";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -19,7 +19,7 @@ function initials(name?: string | null, email?: string | null) {
 }
 
 export async function UserMenu() {
-  const session = await auth();
+  const session = await getSession();
   const user = session?.user;
   if (!user) return null;
   return (

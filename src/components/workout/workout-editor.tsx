@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { CopyIcon, KeyboardIcon, MoreHorizontalIcon, PanelRightCloseIcon, PanelRightOpenIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 import { PageHeader } from "@/components/app/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,34 +14,40 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { usePersistentFlag } from "@/hooks/use-persistent-flag";
 import * as edit from "@/lib/workout/edit";
 import { contentOf, type Purpose, type Workout, type WorkoutContent } from "@/lib/workout/schema";
-import { duplicateWorkoutAction, saveWorkoutAction } from "@/app/(app)/workouts/actions";
+import { duplicateWorkoutAction } from "@/app/(app)/workouts/actions";
 import { DeleteWorkoutDialog } from "./delete-workout-dialog";
 import { Inspector } from "./inspector";
 import { getItemActions } from "./item-actions";
 import { blockSelection, findSelected, selectionOrder, stepSelection, type Selection } from "./selection";
 import { SetSheet } from "./set-sheet";
 import { ShortcutsDialog } from "./shortcuts-dialog";
+import { InsightBoxes } from "./smart-swimmer/insight-box";
+import { SmartSwimmerPanel } from "./smart-swimmer/smart-swimmer-panel";
+import { useSmartSwimmer } from "./smart-swimmer/use-smart-swimmer";
+import { useAutosave } from "./use-autosave";
 import { useEditorShortcuts } from "./use-editor-shortcuts";
 
 export function WorkoutEditor({ initial }: { initial: Workout }) {
-  const [saved, setSaved] = useState(initial);
   const [content, setContent] = useState(() => contentOf(initial));
   const [selection, setSelection] = useState<Selection>("workout");
   const [inspectorSheetOpen, setInspectorSheetOpen] = useState(false);
+  const [inspectorTab, setInspectorTab] = useState<"inspector" | "smart">("inspector");
   const [dialog, setDialog] = useState<"delete" | "shortcuts" | null>(null);
   const [moreOpen, setMoreOpen] = usePersistentFlag("swimmingly:inspector-more-open");
   const [inspectorCollapsed, setInspectorCollapsed] = usePersistentFlag("swimmingly:inspector-collapsed");
-  const [saving, startSaving] = useTransition();
   const [, startTransition] = useTransition();
   const isDesktop = useMediaQuery("(min-width: 1024px)");
   const inspectorRef = useRef<HTMLElement>(null);
 
-  const dirty = JSON.stringify(content) !== JSON.stringify(contentOf(saved));
+  const autosave = useAutosave(initial, content);
+  const { saved, dirty } = autosave;
+  const smart = useSmartSwimmer(content, setContent);
 
   function select(s: Selection) {
     setSelection(s);
@@ -64,27 +71,12 @@ export function WorkoutEditor({ initial }: { initial: Workout }) {
   const actionsFor = (s: Selection) =>
     getItemActions(s, { content, update: setContent, select: setSelection, remove: removeWithUndo });
 
-  function save() {
-    if (!dirty || saving) return;
-    const snapshot = content;
-    startSaving(async () => {
-      const result = await saveWorkoutAction(saved.id, saved.version, snapshot);
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      setSaved(result.workout);
-      setContent((current) => (current === snapshot ? contentOf(result.workout) : current));
-      toast.success("Saved");
-    });
-  }
-
   useEditorShortcuts({
     content,
     selection,
     setSelection,
     actionsFor,
-    save,
+    save: autosave.flush,
     inspector: inspectorRef,
     showShortcuts: () => setDialog("shortcuts"),
   });
@@ -97,7 +89,7 @@ export function WorkoutEditor({ initial }: { initial: Workout }) {
   }, [dirty]);
 
   function deselectOnBackgroundClick(e: React.MouseEvent) {
-    if (!(e.target as HTMLElement).closest("button, a, input, textarea, [role='toolbar']")) {
+    if (!(e.target as HTMLElement).closest("button, a, input, textarea, [role='toolbar'], [role='note']")) {
       setSelection("workout");
     }
   }
@@ -124,15 +116,54 @@ export function WorkoutEditor({ initial }: { initial: Workout }) {
     select(stepSelection(step.id));
   }
 
+  const warningCount = smart.findings.filter((f) => f.kind === "warning").length;
+
   const inspector = (
-    <Inspector
-      key={selection}
-      content={content}
-      selection={selection}
-      update={setContent}
-      onSelect={select}
-      more={{ open: moreOpen, onOpenChange: setMoreOpen }}
-    />
+    <Tabs
+      value={inspectorTab}
+      onValueChange={(v) => setInspectorTab(v as typeof inspectorTab)}
+      className="h-full min-h-0 gap-0"
+    >
+      <div className="flex h-14 shrink-0 items-center border-b px-4">
+        <TabsList className="w-full">
+          <TabsTrigger value="inspector">Inspector</TabsTrigger>
+          <TabsTrigger value="smart">
+            Smart Swimmer
+            {warningCount > 0 && (
+              <span className="figures min-w-4 rounded-full bg-primary px-1 text-xs leading-4 text-primary-foreground">
+                {warningCount}
+              </span>
+            )}
+          </TabsTrigger>
+        </TabsList>
+      </div>
+      <TabsContent value="inspector" className="min-h-0 flex-1">
+        <Inspector
+          key={selection}
+          content={content}
+          selection={selection}
+          update={setContent}
+          onSelect={select}
+          more={{ open: moreOpen, onOpenChange: setMoreOpen }}
+          suggestions={smart.suggestionsFor(selection)}
+          onApplySuggestion={smart.apply}
+          onDismissSuggestion={smart.dismiss}
+        />
+      </TabsContent>
+      <TabsContent value="smart" className="min-h-0 flex-1">
+        <SmartSwimmerPanel
+          smart={smart}
+          content={content}
+          onSelect={setSelection}
+          onOpenSuggestion={(s) => {
+            setSelection(s.target);
+            // Aims sit on the inspector's first layer; names and notes (except the workout's name) are in More options.
+            if (s.field !== "aim" && !(s.target === "workout" && s.field === "displayName")) setMoreOpen(true);
+            setInspectorTab("inspector");
+          }}
+        />
+      </TabsContent>
+    </Tabs>
   );
 
   return (
@@ -157,9 +188,7 @@ export function WorkoutEditor({ initial }: { initial: Workout }) {
                   <TooltipContent>{inspectorCollapsed ? "Show inspector" : "Hide inspector"}</TooltipContent>
                 </Tooltip>
               )}
-              <Button onClick={save} disabled={!dirty || saving} variant={dirty ? "default" : "outline"}>
-                {saving ? "Saving…" : dirty ? "Save" : "Saved"}
-              </Button>
+              <SaveStatus autosave={autosave} />
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" size="icon" aria-label="More actions">
@@ -186,7 +215,6 @@ export function WorkoutEditor({ initial }: { initial: Workout }) {
           }
         >
           <span className="truncate font-heading text-lg font-semibold">{content.displayName || "Untitled workout"}</span>
-          {dirty && !saving && <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">Unsaved changes</span>}
         </PageHeader>
         <div className="flex-1" onClick={deselectOnBackgroundClick}>
           <SetSheet
@@ -198,6 +226,14 @@ export function WorkoutEditor({ initial }: { initial: Workout }) {
             onAddCooldown={addCooldown}
             onAddBlock={addBlock}
             onAddStep={addStep}
+            insightsFor={(s) => (
+              <InsightBoxes
+                findings={smart.findingsFor(s)}
+                resolved={smart.resolvedFor(s)}
+                onDismiss={smart.dismissFinding}
+                onApplyChange={smart.applyChange}
+              />
+            )}
           />
         </div>
       </div>
@@ -223,5 +259,25 @@ export function WorkoutEditor({ initial }: { initial: Workout }) {
       />
       <ShortcutsDialog open={dialog === "shortcuts"} onOpenChange={(open) => !open && setDialog(null)} />
     </div>
+  );
+}
+
+function SaveStatus({ autosave }: { autosave: ReturnType<typeof useAutosave> }) {
+  const { dirty, saving, error, invalidReason } = autosave;
+  if (error) {
+    return (
+      <span className="flex items-center gap-2 text-xs text-destructive">
+        <span className="hidden max-w-64 truncate sm:inline">{error}</span>
+        <Button size="sm" variant="outline" onClick={autosave.flush}>
+          Retry
+        </Button>
+      </span>
+    );
+  }
+  const text = saving ? "Saving…" : invalidReason ? `Not saved: ${invalidReason.toLowerCase()}` : dirty ? "Unsaved" : "Saved";
+  return (
+    <span role="status" className={cn("text-xs whitespace-nowrap text-muted-foreground", invalidReason && !saving && "text-destructive")}>
+      {text}
+    </span>
   );
 }
